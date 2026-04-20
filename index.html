@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>発表タイマー</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=M+PLUS+1+Code:wght@400;700&family=Noto+Sans+JP:wght@400;700;900&display=swap');
+
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+  :root {
+    --bg: #0a0a0a;
+    --eva-green: #00ff41;
+    --eva-orange: #ff6600;
+    --eva-red: #ff0000;
+    --eva-purple: #7b2d8e;
+    --eva-yellow: #ffcc00;
+    --text: #00ff41;
+    --text-dim: rgba(0,255,65,0.4);
+    --surface: rgba(0,255,65,0.05);
+    --surface-border: rgba(0,255,65,0.2);
+    --font-timer: clamp(6rem, 22vw, 18rem);
+    --font-label: clamp(0.9rem, 1.5vw, 1.3rem);
+    --scan-speed: 4s;
+  }
+
+  body {
+    font-family: 'M PLUS 1 Code', 'Noto Sans JP', monospace;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    user-select: none;
+    position: relative;
+  }
+
+  /* Scanline effect */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.15) 2px,
+      rgba(0,0,0,0.15) 4px
+    );
+    pointer-events: none;
+    z-index: 200;
+  }
+
+  /* Scan sweep */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: linear-gradient(
+      180deg,
+      transparent 0%,
+      rgba(0,255,65,0.03) 50%,
+      transparent 100%
+    );
+    animation: scan-sweep var(--scan-speed) linear infinite;
+    pointer-events: none;
+    z-index: 201;
+  }
+  @keyframes scan-sweep {
+    0% { transform: translateY(-100%); }
+    100% { transform: translateY(100%); }
+  }
+
+  /* Corner decorations */
+  .corner-decor {
+    position: fixed;
+    width: 60px;
+    height: 60px;
+    border-color: var(--eva-green);
+    border-style: solid;
+    opacity: 0.3;
+    z-index: 10;
+  }
+  .corner-tl { top: 12px; left: 12px; border-width: 2px 0 0 2px; }
+  .corner-tr { top: 12px; right: 12px; border-width: 2px 2px 0 0; }
+  .corner-bl { bottom: 12px; left: 12px; border-width: 0 0 2px 2px; }
+  .corner-br { bottom: 12px; right: 12px; border-width: 0 2px 2px 0; }
+
+  /* HUD lines */
+  .hud-line {
+    position: fixed;
+    background: var(--eva-green);
+    opacity: 0.08;
+    z-index: 5;
+  }
+  .hud-h { height: 1px; width: 100%; left: 0; }
+  .hud-v { width: 1px; height: 100%; top: 0; }
+  .hud-h1 { top: 25%; }
+  .hud-h2 { top: 75%; }
+  .hud-v1 { left: 15%; }
+  .hud-v2 { right: 15%; }
+
+  /* Flash overlay */
+  .flash-overlay {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 150;
+    opacity: 0;
+  }
+  .flash-overlay.flash-warn {
+    animation: flash-anim 0.6s ease-out;
+    background: var(--eva-orange);
+  }
+  .flash-overlay.flash-end {
+    animation: flash-anim 0.4s ease-out;
+    background: var(--eva-red);
+  }
+  @keyframes flash-anim {
+    0% { opacity: 0.7; }
+    100% { opacity: 0; }
+  }
+
+  /* Screens */
+  .screen { display: none; width: 100%; }
+  .screen.active { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100dvh; }
+
+  /* Setup screen */
+  .setup-card {
+    background: rgba(0,255,65,0.03);
+    border: 1px solid var(--surface-border);
+    padding: 2.5rem 3rem;
+    max-width: 520px;
+    width: 90%;
+    position: relative;
+  }
+
+  /* Eva-style header bar */
+  .setup-card::before {
+    content: 'NERV TIMER SYSTEM';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    background: var(--eva-green);
+    color: #000;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    padding: 0.25rem 0.8rem;
+    text-align: left;
+  }
+
+  .setup-card h1 {
+    font-size: 1.4rem;
+    font-weight: 700;
+    margin-top: 1rem;
+    margin-bottom: 2rem;
+    text-align: center;
+    letter-spacing: 0.15em;
+    color: var(--eva-green);
+    text-shadow: 0 0 20px rgba(0,255,65,0.3);
+  }
+
+  .field-group {
+    margin-bottom: 1.8rem;
+  }
+  .field-group label {
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--text-dim);
+    margin-bottom: 0.5rem;
+  }
+
+  .time-inputs {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .time-inputs input {
+    width: 5rem;
+    text-align: center;
+    font-size: 2rem;
+    font-weight: 700;
+    font-family: 'M PLUS 1 Code', monospace;
+    padding: 0.5rem;
+    background: rgba(0,255,65,0.05);
+    border: 1px solid var(--surface-border);
+    color: var(--eva-green);
+    outline: none;
+  }
+  .time-inputs input:focus {
+    border-color: var(--eva-green);
+    box-shadow: 0 0 12px rgba(0,255,65,0.2);
+  }
+  .time-inputs .sep {
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: var(--text-dim);
+  }
+  .time-inputs .unit {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+  }
+
+  /* Warning selector chips */
+  .warn-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .warn-chip {
+    position: relative;
+    font-family: 'M PLUS 1 Code', monospace;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    padding: 0.45rem 0.8rem;
+    background: rgba(0,255,65,0.03);
+    border: 1px solid rgba(0,255,65,0.12);
+    color: var(--text-dim);
+    cursor: pointer;
+    transition: all 0.2s;
+    user-select: none;
+  }
+  .warn-chip:hover {
+    border-color: rgba(0,255,65,0.35);
+    color: rgba(0,255,65,0.7);
+  }
+  .warn-chip.active {
+    border-color: var(--eva-orange);
+    background: rgba(255,102,0,0.1);
+    color: var(--eva-orange);
+    box-shadow: 0 0 12px rgba(255,102,0,0.15);
+  }
+  .warn-chip.active::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 3px;
+    height: 100%;
+    background: var(--eva-orange);
+  }
+  .warn-chip.disabled {
+    opacity: 0.2;
+    pointer-events: none;
+  }
+
+  /* Timeline visualizer */
+  .warn-timeline {
+    position: relative;
+    width: 100%;
+    height: 28px;
+    margin-top: 0.8rem;
+    background: rgba(0,255,65,0.03);
+    border: 1px solid rgba(0,255,65,0.1);
+    overflow: hidden;
+  }
+  .warn-timeline-track {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: rgba(0,255,65,0.15);
+  }
+  .warn-timeline-marker {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--eva-orange);
+    box-shadow: 0 0 6px rgba(255,102,0,0.4);
+    transition: left 0.3s, opacity 0.3s;
+  }
+  .warn-timeline-marker::after {
+    content: attr(data-label);
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.5rem;
+    font-weight: 700;
+    color: var(--eva-orange);
+    white-space: nowrap;
+    padding-bottom: 1px;
+  }
+  .warn-timeline-end {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--eva-red);
+  }
+  .warn-timeline-start {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.5rem;
+    font-weight: 700;
+    color: var(--text-dim);
+    padding-left: 4px;
+  }
+  .warn-timeline-end-label {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.5rem;
+    font-weight: 700;
+    color: var(--eva-red);
+    padding-right: 4px;
+  }
+
+  .field-hint {
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    margin-top: 0.35rem;
+    letter-spacing: 0.03em;
+  }
+
+  .btn-start {
+    display: block;
+    width: 100%;
+    font-family: 'M PLUS 1 Code', 'Noto Sans JP', monospace;
+    font-size: 1.1rem;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    padding: 0.9rem;
+    margin-top: 0.8rem;
+    background: transparent;
+    border: 2px solid var(--eva-green);
+    color: var(--eva-green);
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+  .btn-start:hover {
+    background: var(--eva-green);
+    color: #000;
+    box-shadow: 0 0 30px rgba(0,255,65,0.3);
+  }
+  .btn-start:active { transform: scale(0.97); }
+
+  /* Timer screen */
+  .timer-display {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+
+  .timer-status-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: var(--font-label);
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    color: var(--text-dim);
+  }
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    background: var(--eva-green);
+    border-radius: 0;
+    animation: blink-dot 1s step-end infinite;
+  }
+  @keyframes blink-dot {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.2; }
+  }
+  .status-dot.paused {
+    background: var(--eva-orange);
+    animation: blink-dot 0.5s step-end infinite;
+  }
+
+  .timer-time {
+    font-size: var(--font-timer);
+    font-weight: 700;
+    font-family: 'M PLUS 1 Code', monospace;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    letter-spacing: 0.05em;
+    color: var(--eva-green);
+    text-shadow: 0 0 40px rgba(0,255,65,0.4), 0 0 80px rgba(0,255,65,0.15);
+    transition: color 0.5s;
+  }
+  .timer-time.warn-color {
+    color: var(--eva-orange);
+    text-shadow: 0 0 40px rgba(255,102,0,0.4), 0 0 80px rgba(255,102,0,0.15);
+  }
+  .timer-time.danger-color {
+    color: var(--eva-red);
+    text-shadow: 0 0 40px rgba(255,0,0,0.5), 0 0 80px rgba(255,0,0,0.2);
+  }
+  .timer-time.pulse {
+    animation: pulse-anim 0.5s cubic-bezier(0.16,1,0.3,1);
+  }
+  @keyframes pulse-anim {
+    0% { transform: scale(1); }
+    30% { transform: scale(1.12); }
+    100% { transform: scale(1); }
+  }
+
+  .timer-sub {
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--text-dim);
+    margin-top: 0.5rem;
+  }
+
+  .times-up {
+    display: none;
+    font-size: clamp(2rem, 8vw, 5rem);
+    font-weight: 900;
+    color: var(--eva-red);
+    text-shadow: 0 0 60px rgba(255,0,0,0.6), 0 0 120px rgba(255,0,0,0.3);
+    letter-spacing: 0.1em;
+    animation: glitch-text 0.15s step-end infinite alternate;
+  }
+  .times-up.visible { display: block; }
+  @keyframes glitch-text {
+    0% { transform: translate(0); }
+    20% { transform: translate(-2px, 1px); }
+    40% { transform: translate(2px, -1px); }
+    60% { transform: translate(-1px, -1px); }
+    80% { transform: translate(1px, 2px); }
+    100% { transform: translate(0); }
+  }
+
+  .timer-controls {
+    position: fixed;
+    bottom: 2.5rem;
+    display: flex;
+    gap: 1rem;
+  }
+  .btn-control {
+    font-family: 'M PLUS 1 Code', 'Noto Sans JP', monospace;
+    background: transparent;
+    border: 1px solid var(--surface-border);
+    color: var(--text-dim);
+    padding: 0.7rem 2rem;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s, box-shadow 0.2s;
+  }
+  .btn-control:hover {
+    border-color: var(--eva-green);
+    color: var(--eva-green);
+    box-shadow: 0 0 15px rgba(0,255,65,0.15);
+  }
+
+  /* Progress bar - EVA style */
+  .progress-track {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 4px;
+    background: rgba(0,255,65,0.08);
+    z-index: 50;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--eva-green);
+    box-shadow: 0 0 10px rgba(0,255,65,0.5);
+    transition: width 0.3s linear, background-color 0.5s;
+  }
+  .progress-fill.warn { background: var(--eva-orange); box-shadow: 0 0 10px rgba(255,102,0,0.5); }
+  .progress-fill.danger { background: var(--eva-red); box-shadow: 0 0 10px rgba(255,0,0,0.5); }
+
+  /* Warning badges */
+  .warn-badges {
+    position: fixed;
+    top: 1.2rem;
+    right: 1.2rem;
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    z-index: 20;
+  }
+  .warn-badge {
+    font-family: 'M PLUS 1 Code', monospace;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.2rem 0.5rem;
+    border: 1px solid rgba(0,255,65,0.15);
+    background: rgba(0,255,65,0.03);
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+    transition: all 0.3s;
+  }
+  .warn-badge.passed {
+    border-color: var(--eva-orange);
+    background: rgba(255,102,0,0.1);
+    color: var(--eva-orange);
+    text-decoration: line-through;
+  }
+
+  /* HUD readouts */
+  .hud-readout {
+    position: fixed;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--text-dim);
+    opacity: 0.5;
+    z-index: 10;
+  }
+  .hud-readout-bl { bottom: 1.2rem; left: 1.2rem; text-align: left; }
+  .hud-readout-tl { top: 1.2rem; left: 1.2rem; }
+
+  /* Blink for end */
+  body.blink-end .corner-decor { border-color: var(--eva-red); }
+  body.blink-end {
+    animation: blink-bg 0.6s ease-in-out infinite;
+  }
+  @keyframes blink-bg {
+    0%, 100% { background-color: rgba(255,0,0,0.15); }
+    50% { background-color: #0a0a0a; }
+  }
+
+  /* Pattern warning */
+  body.warning-mode {
+    background-image:
+      repeating-linear-gradient(
+        45deg,
+        transparent,
+        transparent 40px,
+        rgba(255,102,0,0.02) 40px,
+        rgba(255,102,0,0.02) 80px
+      );
+  }
+</style>
+</head>
+<body>
+
+<!-- HUD decorations -->
+<div class="corner-decor corner-tl"></div>
+<div class="corner-decor corner-tr"></div>
+<div class="corner-decor corner-bl"></div>
+<div class="corner-decor corner-br"></div>
+<div class="hud-line hud-h hud-h1"></div>
+<div class="hud-line hud-h hud-h2"></div>
+<div class="hud-line hud-v hud-v1"></div>
+<div class="hud-line hud-v hud-v2"></div>
+
+<div class="flash-overlay" id="flashOverlay"></div>
+
+<!-- 設定画面 -->
+<div class="screen active" id="setupScreen">
+  <div class="setup-card">
+    <h1>発表タイマー</h1>
+
+    <div class="field-group">
+      <label>制限時間</label>
+      <div class="time-inputs">
+        <input type="number" id="inputMin" value="5" min="0" max="180" placeholder="00">
+        <span class="unit">分</span>
+        <input type="number" id="inputSec" value="0" min="0" max="59" placeholder="00">
+        <span class="unit">秒</span>
+      </div>
+    </div>
+
+    <div class="field-group">
+      <label>警告タイミング</label>
+      <div class="warn-chips" id="warnChips"></div>
+      <div class="warn-timeline" id="warnTimeline">
+        <div class="warn-timeline-track"></div>
+        <span class="warn-timeline-start">開始</span>
+        <span class="warn-timeline-end-label">終了</span>
+        <div class="warn-timeline-end"></div>
+      </div>
+    </div>
+
+    <button class="btn-start" id="btnStart">タイマー起動</button>
+  </div>
+</div>
+
+<!-- タイマー画面 -->
+<div class="screen" id="timerScreen">
+  <div class="progress-track">
+    <div class="progress-fill" id="progressFill"></div>
+  </div>
+  <div class="warn-badges" id="warnBadges"></div>
+
+  <div class="hud-readout hud-readout-tl" id="hudMode">MODE: 通常</div>
+
+  <div class="timer-display">
+    <div class="timer-status-bar">
+      <div class="status-dot" id="statusDot"></div>
+      <span id="timerLabel">残り時間</span>
+    </div>
+    <div class="timer-time" id="timerTime">05:00</div>
+    <div class="timer-sub" id="timerSub"></div>
+    <div class="times-up" id="timesUp">時間切れ</div>
+  </div>
+
+  <div class="hud-readout hud-readout-bl" id="hudInfo">
+    SPACE: 一時停止 / ESC: リセット
+  </div>
+
+  <div class="timer-controls">
+    <button class="btn-control" id="btnPause">一時停止</button>
+    <button class="btn-control" id="btnReset">リセット</button>
+  </div>
+</div>
+
+<script>
+(function() {
+  const $ = id => document.getElementById(id);
+  const setupScreen = $('setupScreen');
+  const timerScreen = $('timerScreen');
+  const inputMin = $('inputMin');
+  const inputSec = $('inputSec');
+  const warnChipsEl = $('warnChips');
+  const warnTimelineEl = $('warnTimeline');
+  const btnStart = $('btnStart');
+  const btnPause = $('btnPause');
+  const btnReset = $('btnReset');
+  const timerTime = $('timerTime');
+  const timerLabel = $('timerLabel');
+  const timerSub = $('timerSub');
+  const timesUp = $('timesUp');
+  const progressFill = $('progressFill');
+  const warnBadges = $('warnBadges');
+  const flashOverlay = $('flashOverlay');
+  const statusDot = $('statusDot');
+  const hudMode = $('hudMode');
+
+  // All possible warning points (seconds)
+  const WARN_OPTIONS = [
+    { sec: 600, label: '10分' },
+    { sec: 300, label: '5分' },
+    { sec: 180, label: '3分' },
+    { sec: 120, label: '2分' },
+    { sec: 60,  label: '1分' },
+    { sec: 30,  label: '30秒' },
+    { sec: 10,  label: '10秒' },
+  ];
+  const activeWarnings = new Set([180, 60, 30]); // defaults
+
+  let totalSeconds = 0;
+  let remainingMs = 0;
+  let warnings = [];
+  let triggeredWarnings = new Set();
+  let running = false;
+  let paused = false;
+  let lastTimestamp = 0;
+  let rafId = null;
+  let audioCtx = null;
+  let finished = false;
+
+  function getTotalSecondsFromInput() {
+    return (parseInt(inputMin.value) || 0) * 60 + (parseInt(inputSec.value) || 0);
+  }
+
+  function buildChips() {
+    const total = getTotalSecondsFromInput();
+    warnChipsEl.innerHTML = '';
+    for (const opt of WARN_OPTIONS) {
+      const chip = document.createElement('div');
+      chip.className = 'warn-chip';
+      chip.dataset.sec = opt.sec;
+      chip.textContent = opt.label;
+      if (opt.sec >= total) {
+        chip.classList.add('disabled');
+      } else if (activeWarnings.has(opt.sec)) {
+        chip.classList.add('active');
+      }
+      chip.addEventListener('click', () => {
+        if (chip.classList.contains('disabled')) return;
+        if (activeWarnings.has(opt.sec)) {
+          activeWarnings.delete(opt.sec);
+          chip.classList.remove('active');
+        } else {
+          activeWarnings.add(opt.sec);
+          chip.classList.add('active');
+        }
+        buildTimeline();
+      });
+      warnChipsEl.appendChild(chip);
+    }
+    buildTimeline();
+  }
+
+  function buildTimeline() {
+    const total = getTotalSecondsFromInput();
+    // Remove old markers
+    warnTimelineEl.querySelectorAll('.warn-timeline-marker').forEach(m => m.remove());
+    if (total <= 0) return;
+    // activeWarnings that fit
+    const valid = [...activeWarnings].filter(s => s < total).sort((a, b) => a - b);
+    for (const sec of valid) {
+      const marker = document.createElement('div');
+      marker.className = 'warn-timeline-marker';
+      // Position: time remaining = sec, so elapsed = total - sec
+      const pct = ((total - sec) / total) * 100;
+      marker.style.left = pct + '%';
+      marker.dataset.label = formatBadge(sec);
+      warnTimelineEl.appendChild(marker);
+    }
+  }
+
+  // Rebuild chips when time changes
+  inputMin.addEventListener('input', buildChips);
+  inputSec.addEventListener('input', buildChips);
+  // Initial build
+  buildChips();
+
+  function getAudioCtx() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    return audioCtx;
+  }
+
+  function playBeep(freq, duration, count) {
+    const ctx = getAudioCtx();
+    for (let i = 0; i < count; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = freq;
+      const t = ctx.currentTime + i * (duration + 0.08);
+      gain.gain.setValueAtTime(0.25, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + duration);
+    }
+  }
+
+  function playEndChime() {
+    const ctx = getAudioCtx();
+    // Harsh alarm — EVA style
+    for (let i = 0; i < 6; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = i % 2 === 0 ? 880 : 660;
+      const t = ctx.currentTime + i * 0.2;
+      gain.gain.setValueAtTime(0.3, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    }
+  }
+
+  function flash(type) {
+    flashOverlay.className = 'flash-overlay';
+    void flashOverlay.offsetWidth;
+    flashOverlay.classList.add(type);
+  }
+
+  function formatTime(ms) {
+    const totalSec = Math.ceil(ms / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+
+  function formatBadge(sec) {
+    if (sec >= 60) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return s > 0 ? `${m}分${s}秒` : `${m}分`;
+    }
+    return `${sec}秒`;
+  }
+
+  function updateDisplay() {
+    const sec = Math.ceil(remainingMs / 1000);
+    timerTime.textContent = formatTime(remainingMs);
+
+    // Elapsed sub-info
+    const elapsed = totalSeconds - Math.ceil(remainingMs / 1000);
+    const em = Math.floor(elapsed / 60);
+    const es = elapsed % 60;
+    timerSub.textContent = `経過 ${String(em).padStart(2,'0')}:${String(es).padStart(2,'0')} / 全体 ${String(Math.floor(totalSeconds/60)).padStart(2,'0')}:${String(totalSeconds%60).padStart(2,'0')}`;
+
+    // Progress
+    const pct = (1 - remainingMs / (totalSeconds * 1000)) * 100;
+    progressFill.style.width = Math.min(100, pct) + '%';
+
+    // Color phases
+    timerTime.classList.remove('warn-color', 'danger-color');
+    progressFill.classList.remove('warn', 'danger');
+    document.body.classList.remove('warning-mode');
+
+    if (sec <= 30) {
+      timerTime.classList.add('danger-color');
+      progressFill.classList.add('danger');
+      hudMode.textContent = 'MODE: 危険';
+      hudMode.style.color = 'var(--eva-red)';
+    } else if (sec <= 60) {
+      timerTime.classList.add('warn-color');
+      progressFill.classList.add('warn');
+      document.body.classList.add('warning-mode');
+      hudMode.textContent = 'MODE: 警告';
+      hudMode.style.color = 'var(--eva-orange)';
+    } else {
+      hudMode.textContent = 'MODE: 通常';
+      hudMode.style.color = '';
+    }
+  }
+
+  function checkWarnings() {
+    const sec = Math.ceil(remainingMs / 1000);
+    for (const w of warnings) {
+      if (sec === w && !triggeredWarnings.has(w)) {
+        triggeredWarnings.add(w);
+        flash('flash-warn');
+        playBeep(1200, 0.12, 3);
+        timerTime.classList.remove('pulse');
+        void timerTime.offsetWidth;
+        timerTime.classList.add('pulse');
+
+        const badge = document.querySelector(`.warn-badge[data-sec="${w}"]`);
+        if (badge) badge.classList.add('passed');
+      }
+    }
+  }
+
+  function finishTimer() {
+    if (finished) return;
+    finished = true;
+    running = false;
+    remainingMs = 0;
+
+    timerTime.textContent = '00:00';
+    timerTime.classList.add('danger-color');
+    timerLabel.style.display = 'none';
+    statusDot.style.display = 'none';
+    timesUp.classList.add('visible');
+    progressFill.style.width = '100%';
+    progressFill.classList.add('danger');
+    document.body.classList.add('blink-end');
+    btnPause.style.display = 'none';
+    hudMode.textContent = 'MODE: 終了';
+    hudMode.style.color = 'var(--eva-red)';
+    timerSub.textContent = '';
+
+    flash('flash-end');
+    playEndChime();
+  }
+
+  function tick(timestamp) {
+    if (!running) return;
+    if (paused) {
+      lastTimestamp = timestamp;
+      rafId = requestAnimationFrame(tick);
+      return;
+    }
+
+    const delta = timestamp - lastTimestamp;
+    lastTimestamp = timestamp;
+    remainingMs -= delta;
+
+    if (remainingMs <= 0) {
+      finishTimer();
+      return;
+    }
+
+    checkWarnings();
+    updateDisplay();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function startTimer() {
+    totalSeconds = getTotalSecondsFromInput();
+    if (totalSeconds <= 0) return;
+
+    warnings = [...activeWarnings]
+      .filter(n => n > 0 && n < totalSeconds)
+      .sort((a, b) => b - a);
+
+    triggeredWarnings = new Set();
+    remainingMs = totalSeconds * 1000;
+    running = true;
+    paused = false;
+    finished = false;
+
+    // Build badges
+    warnBadges.innerHTML = '';
+    for (const w of warnings) {
+      const span = document.createElement('span');
+      span.className = 'warn-badge';
+      span.dataset.sec = w;
+      span.textContent = formatBadge(w);
+      warnBadges.appendChild(span);
+    }
+
+    // Switch screens
+    setupScreen.classList.remove('active');
+    timerScreen.classList.add('active');
+
+    // Reset UI
+    timerLabel.style.display = '';
+    statusDot.style.display = '';
+    statusDot.classList.remove('paused');
+    timesUp.classList.remove('visible');
+    document.body.classList.remove('blink-end', 'warning-mode');
+    btnPause.style.display = '';
+    btnPause.textContent = '一時停止';
+
+    updateDisplay();
+    getAudioCtx().resume();
+
+    lastTimestamp = performance.now();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function togglePause() {
+    if (finished) return;
+    paused = !paused;
+    btnPause.textContent = paused ? '再開' : '一時停止';
+    statusDot.classList.toggle('paused', paused);
+    if (!paused) {
+      lastTimestamp = performance.now();
+    }
+  }
+
+  function resetTimer() {
+    running = false;
+    paused = false;
+    finished = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    document.body.classList.remove('blink-end', 'warning-mode');
+    timerScreen.classList.remove('active');
+    setupScreen.classList.add('active');
+  }
+
+  btnStart.addEventListener('click', startTimer);
+  btnPause.addEventListener('click', togglePause);
+  btnReset.addEventListener('click', resetTimer);
+
+  document.addEventListener('keydown', (e) => {
+    if (!timerScreen.classList.contains('active')) {
+      if (e.key === 'Enter') startTimer();
+      return;
+    }
+    if (e.key === ' ' || e.key === 'p') {
+      e.preventDefault();
+      togglePause();
+    }
+    if (e.key === 'r' || e.key === 'Escape') {
+      resetTimer();
+    }
+  });
+})();
+</script>
+</body>
+</html>
